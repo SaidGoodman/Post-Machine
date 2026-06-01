@@ -1,0 +1,16 @@
+[OPTIONS]
+Compatibility=1.1 or later
+Compiled file=PostMachineHelp.chm
+Contents file=PostMachineHelp.hhc
+Index file=PostMachineHelp.hhk
+Default topic=Help\index.html
+Display compile progress=No
+Language=0x419 Russian (Russia)
+Title=Эмулятор Машины Поста
+
+[FILES]
+Help\index.html
+Help\tape.html
+Help\program.html
+Help\execution.html
+Help\errors.html
