@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using PostMachineApp.Domain;
@@ -11,44 +10,49 @@ namespace PostMachineApp
 {
     public partial class Form1 : Form
     {
-        private readonly PostMachine _machine = new PostMachine();
-        private readonly ProgramValidator _validator = new ProgramValidator();
-        private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer();
+        private readonly PostMachine machine = new PostMachine();
+        private readonly ProgramValidator validator = new ProgramValidator();
+        private readonly ProgramParser programParser = new ProgramParser();
+        private readonly TapeBufferService tapeBufferService = new TapeBufferService();
+        private readonly TapeViewFormatter tapeViewFormatter = new TapeViewFormatter();
+        private readonly IProjectStorage projectStorage = new JsonProjectStorage();
+        private readonly ProjectMapper projectMapper = new ProjectMapper();
+        private readonly HelpService helpService = new HelpService();
+        private readonly CommandCatalog commandCatalog = new CommandCatalog();
+        private readonly System.Windows.Forms.Timer executionTimer = new System.Windows.Forms.Timer();
 
-        private MenuStrip _menuStrip = null!;
-        private TextBox _txtTask = null!;
-        private TableLayoutPanel _tapePanel = null!;
-        private DataGridView _programGrid = null!;
-        private NumericUpDown _numHeadPosition = null!;
-        private Label _lblStatus = null!;
+        private MenuStrip menuStrip = null!;
+        private TextBox taskTextBox = null!;
+        private TableLayoutPanel tapePanel = null!;
+        private DataGridView programGrid = null!;
+        private NumericUpDown headPositionInput = null!;
+        private Label statusLabel = null!;
 
-        private ToolTip _toolTip = null!;
-        private HelpProvider _helpProvider = null!;
-        private ContextMenuStrip _commandContextMenu = null!;
+        private ToolTip toolTip = null!;
+        private HelpProvider helpProvider = null!;
+        private ContextMenuStrip commandContextMenu = null!;
 
-        private ToolStripMenuItem _binaryAlphabetItem = null!;
-        private ToolStripMenuItem _ternaryAlphabetItem = null!;
-        private ToolStripMenuItem _dotsViewItem = null!;
-        private ToolStripMenuItem _checksViewItem = null!;
-        private ToolStripMenuItem _binaryCodeViewItem = null!;
-        private ToolStripMenuItem _slowSpeedItem = null!;
-        private ToolStripMenuItem _normalSpeedItem = null!;
-        private ToolStripMenuItem _fastSpeedItem = null!;
+        private ToolStripMenuItem binaryAlphabetItem = null!;
+        private ToolStripMenuItem ternaryAlphabetItem = null!;
+        private ToolStripMenuItem dotsViewItem = null!;
+        private ToolStripMenuItem checksViewItem = null!;
+        private ToolStripMenuItem binaryCodeViewItem = null!;
+        private ToolStripMenuItem slowSpeedItem = null!;
+        private ToolStripMenuItem normalSpeedItem = null!;
+        private ToolStripMenuItem fastSpeedItem = null!;
 
-        private Dictionary<int, TapeSymbol> _initialTape = new Dictionary<int, TapeSymbol>();
-        private Dictionary<int, TapeSymbol> _tapeBuffer = new Dictionary<int, TapeSymbol>();
+        private Dictionary<int, TapeSymbol> initialTape = new Dictionary<int, TapeSymbol>();
 
-        private int _initialHeadPosition;
-        private int _tapeBufferHeadPosition;
-        private int _contextMenuRowIndex = -1;
-        private int _tapeViewStart = -10;
+        private int initialHeadPosition;
+        private int contextMenuRowIndex = -1;
+        private int tapeViewStart = -10;
 
-        private bool _programLoaded;
-        private bool _isLoadingGrid;
-        private bool _errorMessageShown;
+        private bool isProgramLoaded;
+        private bool isLoadingGrid;
+        private bool isErrorMessageShown;
 
-        private MachineAlphabet _alphabet = MachineAlphabet.Binary;
-        private TapeViewMode _viewMode = TapeViewMode.Dots;
+        private MachineAlphabet alphabet = MachineAlphabet.Binary;
+        private TapeViewMode viewMode = TapeViewMode.Dots;
 
         public Form1()
         {
@@ -84,7 +88,7 @@ namespace PostMachineApp
             Controls.Add(rootLayout);
 
             BuildMenu();
-            rootLayout.Controls.Add(_menuStrip, 0, 0);
+            rootLayout.Controls.Add(menuStrip, 0, 0);
 
             TableLayoutPanel mainLayout = new TableLayoutPanel();
             mainLayout.Dock = DockStyle.Fill;
@@ -124,12 +128,12 @@ namespace PostMachineApp
             lblHead.AutoSize = true;
             lblHead.Margin = new Padding(3, 10, 3, 3);
 
-            _numHeadPosition = new NumericUpDown();
-            _numHeadPosition.Minimum = -1000000;
-            _numHeadPosition.Maximum = 1000000;
-            _numHeadPosition.Value = 0;
-            _numHeadPosition.Width = 90;
-            _numHeadPosition.Margin = new Padding(3, 7, 3, 3);
+            headPositionInput = new NumericUpDown();
+            headPositionInput.Minimum = -1000000;
+            headPositionInput.Maximum = 1000000;
+            headPositionInput.Value = 0;
+            headPositionInput.Width = 90;
+            headPositionInput.Margin = new Padding(3, 7, 3, 3);
 
             Button btnSetHead = CreateControlButton("Установить", BtnSetHead_Click);
             Button btnClearTape = CreateControlButton("Очистить ленту", BtnClearTape_Click);
@@ -140,7 +144,7 @@ namespace PostMachineApp
             hint.Margin = new Padding(20, 10, 3, 3);
 
             settingsPanel.Controls.Add(lblHead);
-            settingsPanel.Controls.Add(_numHeadPosition);
+            settingsPanel.Controls.Add(headPositionInput);
             settingsPanel.Controls.Add(btnSetHead);
             settingsPanel.Controls.Add(btnClearTape);
             settingsPanel.Controls.Add(hint);
@@ -153,31 +157,31 @@ namespace PostMachineApp
             taskGroup.Text = "Условие задачи";
             taskGroup.Dock = DockStyle.Fill;
 
-            _txtTask = new TextBox();
-            _txtTask.Dock = DockStyle.Fill;
-            _txtTask.Multiline = true;
-            _txtTask.ScrollBars = ScrollBars.Vertical;
-            _txtTask.Text = "Введите условие задачи для Машины Поста.";
+            taskTextBox = new TextBox();
+            taskTextBox.Dock = DockStyle.Fill;
+            taskTextBox.Multiline = true;
+            taskTextBox.ScrollBars = ScrollBars.Vertical;
+            taskTextBox.Text = "Введите условие задачи для Машины Поста.";
 
-            taskGroup.Controls.Add(_txtTask);
+            taskGroup.Controls.Add(taskTextBox);
             mainLayout.Controls.Add(taskGroup, 0, 1);
 
             GroupBox tapeGroup = new GroupBox();
             tapeGroup.Text = "Лента Машины Поста";
             tapeGroup.Dock = DockStyle.Fill;
 
-            _tapePanel = new TableLayoutPanel();
-            _tapePanel.Dock = DockStyle.Fill;
-            _tapePanel.RowCount = 3;
-            _tapePanel.ColumnCount = 23;
-            _tapePanel.Padding = new Padding(10);
-            _tapePanel.AutoScroll = true;
+            tapePanel = new TableLayoutPanel();
+            tapePanel.Dock = DockStyle.Fill;
+            tapePanel.RowCount = 3;
+            tapePanel.ColumnCount = 23;
+            tapePanel.Padding = new Padding(10);
+            tapePanel.AutoScroll = true;
 
-            _tapePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
-            _tapePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 65));
-            _tapePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
+            tapePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
+            tapePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 65));
+            tapePanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
 
-            tapeGroup.Controls.Add(_tapePanel);
+            tapeGroup.Controls.Add(tapePanel);
             mainLayout.Controls.Add(tapeGroup, 0, 2);
 
             GroupBox programGroup = new GroupBox();
@@ -203,15 +207,15 @@ namespace PostMachineApp
             rowButtonPanel.Controls.Add(btnAddRow);
             rowButtonPanel.Controls.Add(btnDeleteRow);
 
-            _programGrid = new DataGridView();
-            _programGrid.Dock = DockStyle.Fill;
-            _programGrid.AllowUserToAddRows = false;
-            _programGrid.AllowUserToDeleteRows = false;
-            _programGrid.RowHeadersVisible = false;
-            _programGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            _programGrid.SelectionMode = DataGridViewSelectionMode.CellSelect;
-            _programGrid.Font = new Font("Consolas", 11);
-            _programGrid.MultiSelect = false;
+            programGrid = new DataGridView();
+            programGrid.Dock = DockStyle.Fill;
+            programGrid.AllowUserToAddRows = false;
+            programGrid.AllowUserToDeleteRows = false;
+            programGrid.RowHeadersVisible = false;
+            programGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            programGrid.SelectionMode = DataGridViewSelectionMode.CellSelect;
+            programGrid.Font = new Font("Consolas", 11);
+            programGrid.MultiSelect = false;
 
             DataGridViewTextBoxColumn numberColumn = new DataGridViewTextBoxColumn();
             numberColumn.Name = "NumberColumn";
@@ -236,20 +240,20 @@ namespace PostMachineApp
             commentColumn.HeaderText = "Комментарий";
             commentColumn.FillWeight = 55;
 
-            _programGrid.Columns.Add(numberColumn);
-            _programGrid.Columns.Add(commandColumn);
-            _programGrid.Columns.Add(transitionColumn);
-            _programGrid.Columns.Add(commentColumn);
+            programGrid.Columns.Add(numberColumn);
+            programGrid.Columns.Add(commandColumn);
+            programGrid.Columns.Add(transitionColumn);
+            programGrid.Columns.Add(commentColumn);
 
-            _programGrid.CellValueChanged += ProgramGrid_CellValueChanged;
-            _programGrid.CurrentCellDirtyStateChanged += ProgramGrid_CurrentCellDirtyStateChanged;
-            _programGrid.CellMouseDown += ProgramGrid_CellMouseDown;
-            _programGrid.DataError += ProgramGrid_DataError;
+            programGrid.CellValueChanged += ProgramGrid_CellValueChanged;
+            programGrid.CurrentCellDirtyStateChanged += ProgramGrid_CurrentCellDirtyStateChanged;
+            programGrid.CellMouseDown += ProgramGrid_CellMouseDown;
+            programGrid.DataError += ProgramGrid_DataError;
 
             BuildCommandContextMenu();
 
             programLayout.Controls.Add(rowButtonPanel, 0, 0);
-            programLayout.Controls.Add(_programGrid, 1, 0);
+            programLayout.Controls.Add(programGrid, 1, 0);
             programGroup.Controls.Add(programLayout);
 
             mainLayout.Controls.Add(programGroup, 0, 3);
@@ -268,19 +272,19 @@ namespace PostMachineApp
 
             mainLayout.Controls.Add(buttonPanel, 0, 4);
 
-            _lblStatus = new Label();
-            _lblStatus.Dock = DockStyle.Fill;
-            _lblStatus.TextAlign = ContentAlignment.MiddleLeft;
-            _lblStatus.BorderStyle = BorderStyle.FixedSingle;
-            _lblStatus.Padding = new Padding(10, 0, 0, 0);
+            statusLabel = new Label();
+            statusLabel.Dock = DockStyle.Fill;
+            statusLabel.TextAlign = ContentAlignment.MiddleLeft;
+            statusLabel.BorderStyle = BorderStyle.FixedSingle;
+            statusLabel.Padding = new Padding(10, 0, 0, 0);
 
-            mainLayout.Controls.Add(_lblStatus, 0, 5);
+            mainLayout.Controls.Add(statusLabel, 0, 5);
         }
 
         private void BuildMenu()
         {
-            _menuStrip = new MenuStrip();
-            _menuStrip.Dock = DockStyle.Fill;
+            menuStrip = new MenuStrip();
+            menuStrip.Dock = DockStyle.Fill;
 
             ToolStripMenuItem fileMenu = new ToolStripMenuItem("Файл");
             fileMenu.DropDownItems.Add(CreateMenuItem("Открыть задачу", Keys.Control | Keys.O, OpenProject_Click));
@@ -295,18 +299,18 @@ namespace PostMachineApp
             tapeMenu.DropDownItems.Add(CreateMenuItem("Очистить ленту", Keys.None, ClearTape_Click));
 
             ToolStripMenuItem alphabetMenu = new ToolStripMenuItem("Алфавит");
-            _binaryAlphabetItem = new ToolStripMenuItem("Двоичный", null, BinaryAlphabet_Click);
-            _ternaryAlphabetItem = new ToolStripMenuItem("Троичный", null, TernaryAlphabet_Click);
-            alphabetMenu.DropDownItems.Add(_binaryAlphabetItem);
-            alphabetMenu.DropDownItems.Add(_ternaryAlphabetItem);
+            binaryAlphabetItem = new ToolStripMenuItem("Двоичный", null, BinaryAlphabet_Click);
+            ternaryAlphabetItem = new ToolStripMenuItem("Троичный", null, TernaryAlphabet_Click);
+            alphabetMenu.DropDownItems.Add(binaryAlphabetItem);
+            alphabetMenu.DropDownItems.Add(ternaryAlphabetItem);
 
             ToolStripMenuItem viewMenu = new ToolStripMenuItem("Вид");
-            _dotsViewItem = new ToolStripMenuItem("Точки", null, DotsView_Click);
-            _checksViewItem = new ToolStripMenuItem("Галочки", null, ChecksView_Click);
-            _binaryCodeViewItem = new ToolStripMenuItem("Двоичный код", null, BinaryCodeView_Click);
-            viewMenu.DropDownItems.Add(_dotsViewItem);
-            viewMenu.DropDownItems.Add(_checksViewItem);
-            viewMenu.DropDownItems.Add(_binaryCodeViewItem);
+            dotsViewItem = new ToolStripMenuItem("Точки", null, DotsView_Click);
+            checksViewItem = new ToolStripMenuItem("Галочки", null, ChecksView_Click);
+            binaryCodeViewItem = new ToolStripMenuItem("Двоичный код", null, BinaryCodeView_Click);
+            viewMenu.DropDownItems.Add(dotsViewItem);
+            viewMenu.DropDownItems.Add(checksViewItem);
+            viewMenu.DropDownItems.Add(binaryCodeViewItem);
 
             ToolStripMenuItem executionMenu = new ToolStripMenuItem("Выполнение");
             executionMenu.DropDownItems.Add(CreateMenuItem("Проверить и загрузить", Keys.F5, BtnPrepare_Click));
@@ -316,25 +320,25 @@ namespace PostMachineApp
             executionMenu.DropDownItems.Add(CreateMenuItem("Сброс", Keys.Control | Keys.R, BtnReset_Click));
 
             ToolStripMenuItem speedMenu = new ToolStripMenuItem("Скорость");
-            _slowSpeedItem = new ToolStripMenuItem("Медленно", null, SlowSpeed_Click);
-            _normalSpeedItem = new ToolStripMenuItem("Нормально", null, NormalSpeed_Click);
-            _fastSpeedItem = new ToolStripMenuItem("Быстро", null, FastSpeed_Click);
-            speedMenu.DropDownItems.Add(_slowSpeedItem);
-            speedMenu.DropDownItems.Add(_normalSpeedItem);
-            speedMenu.DropDownItems.Add(_fastSpeedItem);
+            slowSpeedItem = new ToolStripMenuItem("Медленно", null, SlowSpeed_Click);
+            normalSpeedItem = new ToolStripMenuItem("Нормально", null, NormalSpeed_Click);
+            fastSpeedItem = new ToolStripMenuItem("Быстро", null, FastSpeed_Click);
+            speedMenu.DropDownItems.Add(slowSpeedItem);
+            speedMenu.DropDownItems.Add(normalSpeedItem);
+            speedMenu.DropDownItems.Add(fastSpeedItem);
 
             ToolStripMenuItem helpMenu = new ToolStripMenuItem("Справка");
             helpMenu.DropDownItems.Add(CreateMenuItem("Содержание", Keys.F1, BtnHelp_Click));
 
-            _menuStrip.Items.Add(fileMenu);
-            _menuStrip.Items.Add(tapeMenu);
-            _menuStrip.Items.Add(alphabetMenu);
-            _menuStrip.Items.Add(viewMenu);
-            _menuStrip.Items.Add(executionMenu);
-            _menuStrip.Items.Add(speedMenu);
-            _menuStrip.Items.Add(helpMenu);
+            menuStrip.Items.Add(fileMenu);
+            menuStrip.Items.Add(tapeMenu);
+            menuStrip.Items.Add(alphabetMenu);
+            menuStrip.Items.Add(viewMenu);
+            menuStrip.Items.Add(executionMenu);
+            menuStrip.Items.Add(speedMenu);
+            menuStrip.Items.Add(helpMenu);
 
-            MainMenuStrip = _menuStrip;
+            MainMenuStrip = menuStrip;
         }
 
         private ToolStripMenuItem CreateMenuItem(string text, Keys shortcut, EventHandler handler)
@@ -381,59 +385,59 @@ namespace PostMachineApp
 
         private void ConfigureTimer()
         {
-            _timer.Interval = 500;
-            _timer.Tick += Timer_Tick;
+            executionTimer.Interval = 500;
+            executionTimer.Tick += Timer_Tick;
         }
 
         private void ConfigureHelpSystem()
         {
-            _toolTip = new ToolTip();
-            _toolTip.Active = true;
-            _toolTip.AutomaticDelay = 500;
+            toolTip = new ToolTip();
+            toolTip.Active = true;
+            toolTip.AutomaticDelay = 500;
 
-            _helpProvider = new HelpProvider();
-            _helpProvider.HelpNamespace = GetHelpFilePath();
+            helpProvider = new HelpProvider();
+            helpProvider.HelpNamespace = helpService.GetHelpFilePath();
 
             KeyDown += Form1_KeyDown;
 
-            _toolTip.SetToolTip(_numHeadPosition, "Задает начальную позицию каретки на ленте.");
-            _toolTip.SetToolTip(_tapePanel, "Щелкните по ячейке, чтобы изменить ее содержимое.");
-            _toolTip.SetToolTip(_programGrid, "Введите команды Машины Поста.");
-            _toolTip.SetToolTip(_lblStatus, "Здесь отображается текущее состояние выполнения программы.");
+            toolTip.SetToolTip(headPositionInput, "Задает начальную позицию каретки на ленте.");
+            toolTip.SetToolTip(tapePanel, "Щелкните по ячейке, чтобы изменить ее содержимое.");
+            toolTip.SetToolTip(programGrid, "Введите команды Машины Поста.");
+            toolTip.SetToolTip(statusLabel, "Здесь отображается текущее состояние выполнения программы.");
 
-            _numHeadPosition.HelpRequested += NumHeadPosition_HelpRequested;
-            _tapePanel.HelpRequested += TapePanel_HelpRequested;
-            _programGrid.HelpRequested += ProgramGrid_HelpRequested;
+            headPositionInput.HelpRequested += NumHeadPosition_HelpRequested;
+            tapePanel.HelpRequested += TapePanel_HelpRequested;
+            programGrid.HelpRequested += ProgramGrid_HelpRequested;
         }
 
         private void FillDefaultProgram()
         {
-            _isLoadingGrid = true;
+            isLoadingGrid = true;
 
-            _programGrid.Rows.Clear();
-            _programGrid.Rows.Add("", "1", "", "ставим метку");
-            _programGrid.Rows.Add("", ">", "", "сдвиг вправо");
-            _programGrid.Rows.Add("", "1", "", "ставим метку");
-            _programGrid.Rows.Add("", ">", "", "сдвиг вправо");
-            _programGrid.Rows.Add("", "Stop", "", "остановка программы");
+            programGrid.Rows.Clear();
+            programGrid.Rows.Add("", "1", "", "ставим метку");
+            programGrid.Rows.Add("", ">", "", "сдвиг вправо");
+            programGrid.Rows.Add("", "1", "", "ставим метку");
+            programGrid.Rows.Add("", ">", "", "сдвиг вправо");
+            programGrid.Rows.Add("", "Stop", "", "остановка программы");
 
-            _isLoadingGrid = false;
+            isLoadingGrid = false;
 
             UpdateProgramNumbers();
         }
 
         private void BuildCommandContextMenu()
         {
-            _commandContextMenu = new ContextMenuStrip();
+            commandContextMenu = new ContextMenuStrip();
             UpdateCommandContextMenu();
         }
 
         private void UpdateCommandContextMenu()
         {
-            if (_commandContextMenu == null)
+            if (commandContextMenu == null)
                 return;
 
-            _commandContextMenu.Items.Clear();
+            commandContextMenu.Items.Clear();
 
             string[] commands = GetCommandsForCurrentAlphabet();
 
@@ -441,40 +445,34 @@ namespace PostMachineApp
             {
                 ToolStripMenuItem item = new ToolStripMenuItem(command);
                 item.Click += CommandContextItem_Click;
-                _commandContextMenu.Items.Add(item);
+                commandContextMenu.Items.Add(item);
             }
         }
 
         private void UpdateCommandColumnItems()
         {
-            if (_programGrid.Columns["CommandColumn"] is not DataGridViewComboBoxColumn commandColumn)
+            if (programGrid.Columns["CommandColumn"] is not DataGridViewComboBoxColumn commandColumn)
                 return;
 
-            if (_alphabet == MachineAlphabet.Binary)
+            foreach (DataGridViewRow row in programGrid.Rows)
             {
-                foreach (DataGridViewRow row in _programGrid.Rows)
-                {
-                    string command = GetCellText(row, "CommandColumn");
+                string command = GetCellText(row, "CommandColumn");
 
-                    if (command == "X")
-                    {
-                        row.Cells["CommandColumn"].Value = null;
-                    }
+                if (!commandCatalog.IsCommandAllowed(command, alphabet))
+                {
+                    row.Cells["CommandColumn"].Value = null;
                 }
             }
 
             commandColumn.Items.Clear();
-            commandColumn.Items.AddRange(GetCommandsForCurrentAlphabet());
+            commandColumn.Items.AddRange(commandCatalog.GetCommands(alphabet));
 
-            _programLoaded = false;
+            isProgramLoaded = false;
         }
 
         private string[] GetCommandsForCurrentAlphabet()
         {
-            if (_alphabet == MachineAlphabet.Binary)
-                return new[] { "0", "1", ">", "<", "?", "Stop" };
-
-            return new[] { "X", "0", "1", ">", "<", "?", "Stop" };
+            return commandCatalog.GetCommands(alphabet);
         }
 
         private void CommandContextItem_Click(object? sender, EventArgs e)
@@ -482,11 +480,11 @@ namespace PostMachineApp
             if (sender is not ToolStripMenuItem item)
                 return;
 
-            if (_contextMenuRowIndex < 0 || _contextMenuRowIndex >= _programGrid.Rows.Count)
+            if (contextMenuRowIndex < 0 || contextMenuRowIndex >= programGrid.Rows.Count)
                 return;
 
-            _programGrid.Rows[_contextMenuRowIndex].Cells["CommandColumn"].Value = item.Text;
-            _programLoaded = false;
+            programGrid.Rows[contextMenuRowIndex].Cells["CommandColumn"].Value = item.Text;
+            isProgramLoaded = false;
             UpdateProgramHighlight();
         }
 
@@ -498,42 +496,42 @@ namespace PostMachineApp
             if (e.RowIndex < 0 || e.ColumnIndex < 0)
                 return;
 
-            if (_programGrid.Columns[e.ColumnIndex].Name != "CommandColumn")
+            if (programGrid.Columns[e.ColumnIndex].Name != "CommandColumn")
                 return;
 
-            _programGrid.CurrentCell = _programGrid.Rows[e.RowIndex].Cells[e.ColumnIndex];
-            _contextMenuRowIndex = e.RowIndex;
+            programGrid.CurrentCell = programGrid.Rows[e.RowIndex].Cells[e.ColumnIndex];
+            contextMenuRowIndex = e.RowIndex;
 
             UpdateCommandContextMenu();
-            _commandContextMenu.Show(Cursor.Position);
+            commandContextMenu.Show(Cursor.Position);
         }
 
         private void ProgramGrid_CurrentCellDirtyStateChanged(object? sender, EventArgs e)
         {
-            if (_programGrid.IsCurrentCellDirty)
-                _programGrid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            if (programGrid.IsCurrentCellDirty)
+                programGrid.CommitEdit(DataGridViewDataErrorContexts.Commit);
         }
 
         private void ProgramGrid_CellValueChanged(object? sender, DataGridViewCellEventArgs e)
         {
-            if (_isLoadingGrid)
+            if (isLoadingGrid)
                 return;
 
-            _programLoaded = false;
+            isProgramLoaded = false;
             UpdateProgramNumbers();
             UpdateProgramHighlight();
         }
 
         private int ReadHeadPositionFromInput()
         {
-            string text = _numHeadPosition.Text.Trim();
+            string text = headPositionInput.Text.Trim();
 
             if (!int.TryParse(text, out int position))
             {
-                position = (int)_numHeadPosition.Value;
+                position = (int)headPositionInput.Value;
             }
 
-            if (position < _numHeadPosition.Minimum || position > _numHeadPosition.Maximum)
+            if (position < headPositionInput.Minimum || position > headPositionInput.Maximum)
             {
                 throw new InvalidOperationException("Позиция каретки выходит за допустимый диапазон.");
             }
@@ -548,13 +546,13 @@ namespace PostMachineApp
 
         private void BtnAddRow_Click(object? sender, EventArgs e)
         {
-            int index = _programGrid.CurrentCell?.RowIndex ?? _programGrid.Rows.Count - 1;
+            int index = programGrid.CurrentCell?.RowIndex ?? programGrid.Rows.Count - 1;
 
             if (index < 0)
-                index = _programGrid.Rows.Count - 1;
+                index = programGrid.Rows.Count - 1;
 
-            _programGrid.Rows.Insert(index + 1, "", "", "", "");
-            _programLoaded = false;
+            programGrid.Rows.Insert(index + 1, "", "", "", "");
+            isProgramLoaded = false;
 
             UpdateProgramNumbers();
             UpdateProgramHighlight();
@@ -562,16 +560,16 @@ namespace PostMachineApp
 
         private void BtnDeleteRow_Click(object? sender, EventArgs e)
         {
-            if (_programGrid.Rows.Count == 0)
+            if (programGrid.Rows.Count == 0)
                 return;
 
-            int index = _programGrid.CurrentCell?.RowIndex ?? _programGrid.Rows.Count - 1;
+            int index = programGrid.CurrentCell?.RowIndex ?? programGrid.Rows.Count - 1;
 
-            if (index < 0 || index >= _programGrid.Rows.Count)
+            if (index < 0 || index >= programGrid.Rows.Count)
                 return;
 
-            _programGrid.Rows.RemoveAt(index);
-            _programLoaded = false;
+            programGrid.Rows.RemoveAt(index);
+            isProgramLoaded = false;
 
             UpdateProgramNumbers();
             UpdateProgramHighlight();
@@ -579,29 +577,29 @@ namespace PostMachineApp
 
         private void UpdateProgramNumbers()
         {
-            for (int i = 0; i < _programGrid.Rows.Count; i++)
+            for (int i = 0; i < programGrid.Rows.Count; i++)
             {
-                _programGrid.Rows[i].Cells["NumberColumn"].Value = (i + 1).ToString();
+                programGrid.Rows[i].Cells["NumberColumn"].Value = (i + 1).ToString();
             }
         }
 
         private void UpdateProgramHighlight()
         {
-            for (int i = 0; i < _programGrid.Rows.Count; i++)
+            for (int i = 0; i < programGrid.Rows.Count; i++)
             {
-                DataGridViewRow row = _programGrid.Rows[i];
+                DataGridViewRow row = programGrid.Rows[i];
                 row.DefaultCellStyle.BackColor = Color.White;
                 row.DefaultCellStyle.ForeColor = Color.Black;
             }
 
-            if (!_programLoaded)
+            if (!isProgramLoaded)
                 return;
 
-            int currentIndex = _machine.CurrentLine - 1;
+            int currentIndex = machine.CurrentLine - 1;
 
-            if (currentIndex >= 0 && currentIndex < _programGrid.Rows.Count)
+            if (currentIndex >= 0 && currentIndex < programGrid.Rows.Count)
             {
-                _programGrid.Rows[currentIndex].DefaultCellStyle.BackColor = Color.LightGreen;
+                programGrid.Rows[currentIndex].DefaultCellStyle.BackColor = Color.LightGreen;
             }
         }
 
@@ -609,16 +607,16 @@ namespace PostMachineApp
         {
             try
             {
-                _timer.Stop();
+                executionTimer.Stop();
 
                 int position = ReadHeadPositionFromInput();
 
-                _machine.Tape.SetHeadPosition(position);
+                machine.Tape.SetHeadPosition(position);
                 CenterTapeOnHead();
-                _machine.Reset();
+                machine.Reset();
 
-                _programLoaded = false;
-                _errorMessageShown = false;
+                isProgramLoaded = false;
+                isErrorMessageShown = false;
 
                 UpdateTapeView();
                 UpdateStatus();
@@ -641,13 +639,13 @@ namespace PostMachineApp
 
         private void ClearTape()
         {
-            _timer.Stop();
-            _machine.Tape.Clear();
+            executionTimer.Stop();
+            machine.Tape.Clear();
             CenterTapeOnHead();
-            _numHeadPosition.Value = 0;
-            _machine.Reset();
-            _programLoaded = false;
-            _errorMessageShown = false;
+            headPositionInput.Value = 0;
+            machine.Reset();
+            isProgramLoaded = false;
+            isErrorMessageShown = false;
 
             UpdateTapeView();
             UpdateStatus();
@@ -655,32 +653,32 @@ namespace PostMachineApp
 
         private void BtnTapeViewLeft_Click(object? sender, EventArgs e)
         {
-            _tapeViewStart--;
+            tapeViewStart--;
             UpdateTapeView(false);
         }
 
         private void BtnTapeViewRight_Click(object? sender, EventArgs e)
         {
-            _tapeViewStart++;
+            tapeViewStart++;
             UpdateTapeView(false);
         }
 
         private void CenterTapeOnHead()
         {
-            _tapeViewStart = _machine.Tape.HeadPosition - 10;
+            tapeViewStart = machine.Tape.HeadPosition - 10;
         }
 
         private void EnsureHeadVisible()
         {
-            int head = _machine.Tape.HeadPosition;
+            int head = machine.Tape.HeadPosition;
 
-            if (head < _tapeViewStart)
+            if (head < tapeViewStart)
             {
-                _tapeViewStart = head;
+                tapeViewStart = head;
             }
-            else if (head > _tapeViewStart + 20)
+            else if (head > tapeViewStart + 20)
             {
-                _tapeViewStart = head - 20;
+                tapeViewStart = head - 20;
             }
         }
 
@@ -696,29 +694,29 @@ namespace PostMachineApp
 
         private void BtnRun_Click(object? sender, EventArgs e)
         {
-            if (!_programLoaded)
+            if (!isProgramLoaded)
             {
                 if (!PrepareExecution(false))
                     return;
             }
 
-            _timer.Start();
+            executionTimer.Start();
             UpdateStatus();
         }
 
         private void BtnPause_Click(object? sender, EventArgs e)
         {
-            _timer.Stop();
+            executionTimer.Stop();
             UpdateStatus();
         }
 
         private void BtnReset_Click(object? sender, EventArgs e)
         {
-            _timer.Stop();
+            executionTimer.Stop();
 
             RestoreInitialState();
-            _machine.Reset();
-            _programLoaded = true;
+            machine.Reset();
+            isProgramLoaded = true;
 
             UpdateTapeView();
             UpdateStatus();
@@ -731,45 +729,45 @@ namespace PostMachineApp
 
         private void ShowExecutionErrorOnce()
         {
-            _timer.Stop();
+            executionTimer.Stop();
 
-            if (_errorMessageShown)
+            if (isErrorMessageShown)
                 return;
 
-            _errorMessageShown = true;
+            isErrorMessageShown = true;
 
-            MessageBox.Show(_machine.LastMessage, "Ошибка выполнения");
+            MessageBox.Show(machine.LastMessage, "Ошибка выполнения");
         }
 
         private void ExecuteStep()
         {
-            if (_machine.Status == ExecutionStatus.Error ||
-                _machine.Status == ExecutionStatus.Stopped)
+            if (machine.Status == ExecutionStatus.Error ||
+                machine.Status == ExecutionStatus.Stopped)
             {
-                _timer.Stop();
+                executionTimer.Stop();
                 return;
             }
 
-            if (!_programLoaded)
+            if (!isProgramLoaded)
             {
                 if (!PrepareExecution(false))
                     return;
             }
 
-            _machine.Step();
+            machine.Step();
 
             UpdateTapeView();
             UpdateStatus();
 
-            if (_machine.Status == ExecutionStatus.Error)
+            if (machine.Status == ExecutionStatus.Error)
             {
                 ShowExecutionErrorOnce();
                 return;
             }
 
-            if (_machine.Status == ExecutionStatus.Stopped)
+            if (machine.Status == ExecutionStatus.Stopped)
             {
-                _timer.Stop();
+                executionTimer.Stop();
             }
         }
 
@@ -778,7 +776,7 @@ namespace PostMachineApp
             try
             {
                 List<Instruction> instructions = BuildProgramFromGrid();
-                ValidationResult result = _validator.Validate(instructions, _alphabet);
+                ValidationResult result = validator.Validate(instructions, alphabet);
 
                 if (!result.IsValid)
                 {
@@ -786,12 +784,12 @@ namespace PostMachineApp
                     return false;
                 }
 
-                _machine.LoadProgram(instructions, _alphabet);
+                machine.LoadProgram(instructions, alphabet);
 
-                _initialTape = _machine.Tape.GetCellsCopy();
-                _initialHeadPosition = _machine.Tape.HeadPosition;
-                _programLoaded = true;
-                _errorMessageShown = false;
+                initialTape = machine.Tape.GetCellsCopy();
+                initialHeadPosition = machine.Tape.HeadPosition;
+                isProgramLoaded = true;
+                isErrorMessageShown = false;
 
                 UpdateStatus();
 
@@ -809,31 +807,26 @@ namespace PostMachineApp
 
         private List<Instruction> BuildProgramFromGrid()
         {
-            List<Instruction> instructions = new List<Instruction>();
+            List<ProgramRowData> rows = BuildProgramRowsFromGrid();
 
-            for (int i = 0; i < _programGrid.Rows.Count; i++)
+            return programParser.ParseRows(rows, alphabet);
+        }
+
+        private List<ProgramRowData> BuildProgramRowsFromGrid()
+        {
+            List<ProgramRowData> rows = new List<ProgramRowData>();
+
+            foreach (DataGridViewRow row in programGrid.Rows)
             {
-                DataGridViewRow row = _programGrid.Rows[i];
-
-                string command = GetCellText(row, "CommandColumn");
-                string transition = GetCellText(row, "TransitionColumn");
-                string comment = GetCellText(row, "CommentColumn");
-
-                if (string.IsNullOrWhiteSpace(command) &&
-                    string.IsNullOrWhiteSpace(transition) &&
-                    string.IsNullOrWhiteSpace(comment))
+                rows.Add(new ProgramRowData
                 {
-                    continue;
-                }
-
-                int number = i + 1;
-                Instruction instruction = CreateInstruction(number, command, transition);
-                instruction.Comment = comment;
-
-                instructions.Add(instruction);
+                    Command = GetCellText(row, "CommandColumn"),
+                    Transition = GetCellText(row, "TransitionColumn"),
+                    Comment = GetCellText(row, "CommentColumn")
+                });
             }
 
-            return instructions;
+            return rows;
         }
 
         private string GetCellText(DataGridViewRow row, string columnName)
@@ -842,107 +835,10 @@ namespace PostMachineApp
             return value == null ? string.Empty : value.ToString()!.Trim();
         }
 
-        private Instruction CreateInstruction(int number, string command, string transition)
-        {
-            command = command.Trim();
-
-            if (string.IsNullOrWhiteSpace(command))
-                throw new FormatException($"В строке {number} не указана команда.");
-
-            if (command.Equals("Stop", StringComparison.OrdinalIgnoreCase) ||
-                command == ".")
-            {
-                return new Instruction(number, InstructionType.Stop);
-            }
-
-            return command switch
-            {
-                ">" => CreateSimpleInstruction(number, InstructionType.MoveRight, transition),
-                "<" => CreateSimpleInstruction(number, InstructionType.MoveLeft, transition),
-                "1" => CreateSimpleInstruction(number, InstructionType.WriteMark, transition),
-                "0" => CreateZeroInstruction(number, transition),
-                "X" => CreateBlankInstruction(number, transition),
-                "?" => CreateBranchInstruction(number, transition),
-                _ => throw new FormatException($"В строке {number} указана неизвестная команда: {command}.")
-            };
-        }
-
-        private Instruction CreateZeroInstruction(int number, string transition)
-        {
-            if (_alphabet == MachineAlphabet.Binary)
-                return CreateSimpleInstruction(number, InstructionType.EraseMark, transition);
-
-            return CreateSimpleInstruction(number, InstructionType.WriteZero, transition);
-        }
-
-        private Instruction CreateBlankInstruction(int number, string transition)
-        {
-            if (_alphabet == MachineAlphabet.Binary)
-                throw new FormatException($"В строке {number} команда X используется только в троичном алфавите.");
-
-            return CreateSimpleInstruction(number, InstructionType.EraseToBlank, transition);
-        }
-
-        private Instruction CreateSimpleInstruction(int number, InstructionType type, string transition)
-        {
-            Instruction instruction = new Instruction(number, type);
-
-            if (!string.IsNullOrWhiteSpace(transition))
-                instruction.NextLine = ParseLineNumber(transition, number);
-
-            return instruction;
-        }
-
-        private Instruction CreateBranchInstruction(int number, string transition)
-        {
-            if (string.IsNullOrWhiteSpace(transition))
-                throw new FormatException($"В строке {number} для команды ? нужно указать переходы.");
-
-            string[] parts = transition.Split(
-                new[] { ',', ' ' },
-                StringSplitOptions.RemoveEmptyEntries
-            );
-
-            if (_alphabet == MachineAlphabet.Binary)
-            {
-                if (parts.Length != 2)
-                    throw new FormatException($"В строке {number} команда ? должна иметь переходы вида: 5, 4.");
-
-                return new Instruction(number, InstructionType.Branch)
-                {
-                    NextLineIfMarked = ParseLineNumber(parts[0], number),
-                    NextLineIfEmpty = ParseLineNumber(parts[1], number)
-                };
-            }
-
-            if (parts.Length != 3)
-                throw new FormatException($"В строке {number} троичная команда ? должна иметь переходы вида: 3, 4, 5.");
-
-            return new Instruction(number, InstructionType.Branch)
-            {
-                NextLineIfBlank = ParseLineNumber(parts[0], number),
-                NextLineIfZero = ParseLineNumber(parts[1], number),
-                NextLineIfOne = ParseLineNumber(parts[2], number)
-            };
-        }
-
-        private int ParseLineNumber(string value, int currentLine)
-        {
-            value = value.Trim();
-
-            if (!int.TryParse(value, out int lineNumber))
-                throw new FormatException($"В строке {currentLine} неверно указан переход: {value}.");
-
-            if (lineNumber < 0)
-                throw new FormatException($"В строке {currentLine} номер перехода не может быть отрицательным.");
-
-            return lineNumber;
-        }
-
         private void RestoreInitialState()
         {
-            _machine.Tape.LoadCells(_initialTape, _initialHeadPosition);
-            SetNumericHeadPosition(_initialHeadPosition);
+            machine.Tape.LoadCells(initialTape, initialHeadPosition);
+            SetNumericHeadPosition(initialHeadPosition);
             CenterTapeOnHead();
         }
 
@@ -953,25 +849,33 @@ namespace PostMachineApp
 
         private void RestoreTape_Click(object? sender, EventArgs e)
         {
-            _timer.Stop();
+            try
+            {
+                executionTimer.Stop();
 
-            _machine.Tape.LoadCells(_tapeBuffer, _tapeBufferHeadPosition);
-            CenterTapeOnHead();
-            SetNumericHeadPosition(_tapeBufferHeadPosition);
-            _machine.Reset();
-            _programLoaded = false;
-            _errorMessageShown = false;
+                tapeBufferService.Restore(machine.Tape);
 
-            UpdateTapeView();
-            UpdateStatus();
+                CenterTapeOnHead();
+                SetNumericHeadPosition(machine.Tape.HeadPosition);
 
-            MessageBox.Show("Состояние ленты восстановлено из буфера.", "Лента");
+                machine.Reset();
+                isProgramLoaded = false;
+                isErrorMessageShown = false;
+
+                UpdateTapeView();
+                UpdateStatus();
+
+                MessageBox.Show("Состояние ленты восстановлено из буфера.", "Лента");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.Message, "Ошибка восстановления ленты");
+            }
         }
 
         private void StoreTapeToBuffer(bool showMessage)
         {
-            _tapeBuffer = _machine.Tape.GetCellsCopy();
-            _tapeBufferHeadPosition = _machine.Tape.HeadPosition;
+            tapeBufferService.Save(machine.Tape);
 
             if (showMessage)
                 MessageBox.Show("Состояние ленты сохранено во внутренний буфер.", "Лента");
@@ -987,17 +891,17 @@ namespace PostMachineApp
             SetAlphabet(MachineAlphabet.Ternary);
         }
 
-        private void SetAlphabet(MachineAlphabet alphabet)
+        private void SetAlphabet(MachineAlphabet newAlphabet)
         {
-            _timer.Stop();
-            _alphabet = alphabet;
+            executionTimer.Stop();
+            alphabet = newAlphabet;
 
-            if (_alphabet == MachineAlphabet.Binary)
+            if (alphabet == MachineAlphabet.Binary)
                 RemoveZeroSymbolsFromTape();
 
-            _machine.Reset();
-            _programLoaded = false;
-            _errorMessageShown = false;
+            machine.Reset();
+            isProgramLoaded = false;
+            isErrorMessageShown = false;
 
             UpdateCommandColumnItems();
             UpdateCommandContextMenu();
@@ -1008,13 +912,13 @@ namespace PostMachineApp
 
         private void RemoveZeroSymbolsFromTape()
         {
-            Dictionary<int, TapeSymbol> cells = _machine.Tape.GetCellsCopy();
+            Dictionary<int, TapeSymbol> cells = machine.Tape.GetCellsCopy();
 
             Dictionary<int, TapeSymbol> normalized = cells
                 .Where(cell => cell.Value == TapeSymbol.One)
                 .ToDictionary(cell => cell.Key, cell => cell.Value);
 
-            _machine.Tape.LoadCells(normalized, _machine.Tape.HeadPosition);
+            machine.Tape.LoadCells(normalized, machine.Tape.HeadPosition);
         }
 
         private void DotsView_Click(object? sender, EventArgs e)
@@ -1032,9 +936,9 @@ namespace PostMachineApp
             SetViewMode(TapeViewMode.BinaryCode);
         }
 
-        private void SetViewMode(TapeViewMode viewMode)
+        private void SetViewMode(TapeViewMode newViewMode)
         {
-            _viewMode = viewMode;
+            viewMode = newViewMode;
             UpdateMenuChecks();
             UpdateTapeView();
         }
@@ -1056,27 +960,27 @@ namespace PostMachineApp
 
         private void SetSpeed(int interval)
         {
-            _timer.Interval = interval;
+            executionTimer.Interval = interval;
             UpdateMenuChecks();
         }
 
         private void UpdateMenuChecks()
         {
-            _binaryAlphabetItem.Checked = _alphabet == MachineAlphabet.Binary;
-            _ternaryAlphabetItem.Checked = _alphabet == MachineAlphabet.Ternary;
+            binaryAlphabetItem.Checked = alphabet == MachineAlphabet.Binary;
+            ternaryAlphabetItem.Checked = alphabet == MachineAlphabet.Ternary;
 
-            _dotsViewItem.Checked = _viewMode == TapeViewMode.Dots;
-            _checksViewItem.Checked = _viewMode == TapeViewMode.Checks;
-            _binaryCodeViewItem.Checked = _viewMode == TapeViewMode.BinaryCode;
+            dotsViewItem.Checked = viewMode == TapeViewMode.Dots;
+            checksViewItem.Checked = viewMode == TapeViewMode.Checks;
+            binaryCodeViewItem.Checked = viewMode == TapeViewMode.BinaryCode;
 
-            bool binaryMode = _alphabet == MachineAlphabet.Binary;
-            _dotsViewItem.Enabled = binaryMode;
-            _checksViewItem.Enabled = binaryMode;
-            _binaryCodeViewItem.Enabled = binaryMode;
+            bool binaryMode = alphabet == MachineAlphabet.Binary;
+            dotsViewItem.Enabled = binaryMode;
+            checksViewItem.Enabled = binaryMode;
+            binaryCodeViewItem.Enabled = binaryMode;
 
-            _slowSpeedItem.Checked = _timer.Interval == 1000;
-            _normalSpeedItem.Checked = _timer.Interval == 500;
-            _fastSpeedItem.Checked = _timer.Interval == 150;
+            slowSpeedItem.Checked = executionTimer.Interval == 1000;
+            normalSpeedItem.Checked = executionTimer.Interval == 500;
+            fastSpeedItem.Checked = executionTimer.Interval == 150;
         }
 
         private void UpdateTapeView(bool keepHeadVisible = true)
@@ -1084,15 +988,15 @@ namespace PostMachineApp
             if (keepHeadVisible)
                 EnsureHeadVisible();
 
-            _tapePanel.Controls.Clear();
-            _tapePanel.ColumnStyles.Clear();
+            tapePanel.Controls.Clear();
+            tapePanel.ColumnStyles.Clear();
 
             for (int i = 0; i < 23; i++)
             {
                 if (i == 0 || i == 22)
-                    _tapePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 45));
+                    tapePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 45));
                 else
-                    _tapePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50));
+                    tapePanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 50));
             }
 
             Button leftButton = new Button();
@@ -1107,17 +1011,17 @@ namespace PostMachineApp
             rightButton.Margin = new Padding(2);
             rightButton.Click += BtnTapeViewRight_Click;
 
-            _tapePanel.Controls.Add(leftButton, 0, 1);
-            _tapePanel.Controls.Add(rightButton, 22, 1);
+            tapePanel.Controls.Add(leftButton, 0, 1);
+            tapePanel.Controls.Add(rightButton, 22, 1);
 
             int column = 1;
-            int start = _tapeViewStart;
-            int end = _tapeViewStart + 20;
+            int start = tapeViewStart;
+            int end = tapeViewStart + 20;
 
             for (int position = start; position <= end; position++)
             {
                 Label numberLabel = new Label();
-                numberLabel.Text = FormatPosition(position);
+                numberLabel.Text = tapeViewFormatter.FormatPosition(position);
                 numberLabel.Dock = DockStyle.Fill;
                 numberLabel.TextAlign = ContentAlignment.MiddleCenter;
                 numberLabel.Font = new Font("Segoe UI", 9);
@@ -1127,11 +1031,11 @@ namespace PostMachineApp
                 cellLabel.TextAlign = ContentAlignment.MiddleCenter;
                 cellLabel.BorderStyle = BorderStyle.FixedSingle;
                 cellLabel.Font = new Font("Segoe UI", 24, FontStyle.Bold);
-                cellLabel.Text = GetCellDisplay(_machine.Tape.GetCell(position));
+                cellLabel.Text = tapeViewFormatter.FormatSymbol(machine.Tape.GetCell(position), alphabet, viewMode);
                 cellLabel.Tag = position;
                 cellLabel.Cursor = Cursors.Hand;
                 cellLabel.Click += CellLabel_Click;
-                cellLabel.BackColor = position == _machine.Tape.HeadPosition
+                cellLabel.BackColor = position == machine.Tape.HeadPosition
                     ? Color.LightYellow
                     : Color.White;
 
@@ -1139,46 +1043,16 @@ namespace PostMachineApp
                 caretLabel.Dock = DockStyle.Fill;
                 caretLabel.TextAlign = ContentAlignment.TopCenter;
                 caretLabel.Font = new Font("Segoe UI", 18, FontStyle.Bold);
-                caretLabel.Text = position == _machine.Tape.HeadPosition ? "^" : "";
+                caretLabel.Text = position == machine.Tape.HeadPosition ? "^" : "";
 
-                _tapePanel.Controls.Add(numberLabel, column, 0);
-                _tapePanel.Controls.Add(cellLabel, column, 1);
-                _tapePanel.Controls.Add(caretLabel, column, 2);
+                tapePanel.Controls.Add(numberLabel, column, 0);
+                tapePanel.Controls.Add(cellLabel, column, 1);
+                tapePanel.Controls.Add(caretLabel, column, 2);
 
                 column++;
             }
 
-            SetNumericHeadPosition(_machine.Tape.HeadPosition);
-        }
-
-        private string GetCellDisplay(TapeSymbol symbol)
-        {
-            if (_alphabet == MachineAlphabet.Ternary)
-            {
-                return symbol switch
-                {
-                    TapeSymbol.Empty => "",
-                    TapeSymbol.Zero => "0",
-                    TapeSymbol.One => "1",
-                    _ => ""
-                };
-            }
-
-            if (_viewMode == TapeViewMode.BinaryCode)
-                return symbol == TapeSymbol.One ? "1" : "0";
-
-            if (_viewMode == TapeViewMode.Checks)
-                return symbol == TapeSymbol.One ? "v" : "";
-
-            return symbol == TapeSymbol.One ? "*" : "";
-        }
-
-        private string FormatPosition(int position)
-        {
-            if (position > 0)
-                return "+" + position;
-
-            return position.ToString();
+            SetNumericHeadPosition(machine.Tape.HeadPosition);
         }
 
         private void CellLabel_Click(object? sender, EventArgs e)
@@ -1186,40 +1060,26 @@ namespace PostMachineApp
             if (sender is not Label label || label.Tag is not int position)
                 return;
 
-            _timer.Stop();
+            executionTimer.Stop();
 
-            TapeSymbol current = _machine.Tape.GetCell(position);
-            TapeSymbol next = GetNextSymbol(current);
+            TapeSymbol current = machine.Tape.GetCell(position);
+            TapeSymbol next = tapeViewFormatter.GetNextSymbol(current, alphabet);
 
-            _machine.Tape.SetCell(position, next);
-            _machine.Reset();
-            _programLoaded = false;
-            _errorMessageShown = false;
+            machine.Tape.SetCell(position, next);
+            machine.Reset();
+            isProgramLoaded = false;
+            isErrorMessageShown = false;
 
             UpdateTapeView();
             UpdateStatus();
         }
 
-        private TapeSymbol GetNextSymbol(TapeSymbol current)
-        {
-            if (_alphabet == MachineAlphabet.Binary)
-                return current == TapeSymbol.One ? TapeSymbol.Empty : TapeSymbol.One;
-
-            return current switch
-            {
-                TapeSymbol.Empty => TapeSymbol.Zero,
-                TapeSymbol.Zero => TapeSymbol.One,
-                TapeSymbol.One => TapeSymbol.Empty,
-                _ => TapeSymbol.Empty
-            };
-        }
-
         private void SetNumericHeadPosition(int position)
         {
-            if (position < _numHeadPosition.Minimum || position > _numHeadPosition.Maximum)
+            if (position < headPositionInput.Minimum || position > headPositionInput.Maximum)
                 return;
 
-            _numHeadPosition.Value = position;
+            headPositionInput.Value = position;
         }
 
         private void SaveProject_Click(object? sender, EventArgs e)
@@ -1244,7 +1104,7 @@ namespace PostMachineApp
             try
             {
                 PostMachineProject project = CreateProjectFromForm();
-                ProjectStorage.Save(dialog.FileName, project);
+                projectStorage.Save(dialog.FileName, project);
 
                 StoreTapeToBuffer(false);
 
@@ -1266,7 +1126,7 @@ namespace PostMachineApp
 
             try
             {
-                PostMachineProject project = ProjectStorage.Load(dialog.FileName);
+                PostMachineProject project = projectStorage.Load(dialog.FileName);
                 LoadProjectToForm(project);
 
                 StoreTapeToBuffer(false);
@@ -1281,65 +1141,43 @@ namespace PostMachineApp
 
         private PostMachineProject CreateProjectFromForm()
         {
-            PostMachineProject project = new PostMachineProject();
-            project.TaskText = _txtTask.Text;
-            project.Alphabet = _alphabet;
-            project.ViewMode = _viewMode;
-            project.HeadPosition = _machine.Tape.HeadPosition;
+            List<ProgramRowData> rows = BuildProgramRowsFromGrid();
 
-            foreach (var cell in _machine.Tape.GetCellsCopy())
-            {
-                project.Cells.Add(new TapeCellData
-                {
-                    Position = cell.Key,
-                    Symbol = cell.Value
-                });
-            }
-
-            foreach (DataGridViewRow row in _programGrid.Rows)
-            {
-                string command = GetCellText(row, "CommandColumn");
-                string transition = GetCellText(row, "TransitionColumn");
-                string comment = GetCellText(row, "CommentColumn");
-
-                project.ProgramRows.Add(new ProgramRowData
-                {
-                    Command = command,
-                    Transition = transition,
-                    Comment = comment
-                });
-            }
-
-            return project;
+            return projectMapper.CreateProject(
+                taskTextBox.Text,
+                alphabet,
+                viewMode,
+                machine.Tape,
+                rows
+            );
         }
 
         private void LoadProjectToForm(PostMachineProject project)
         {
-            _timer.Stop();
-            _isLoadingGrid = true;
+            executionTimer.Stop();
+            isLoadingGrid = true;
 
-            _txtTask.Text = project.TaskText;
-            _alphabet = project.Alphabet;
-            _viewMode = project.ViewMode;
+            taskTextBox.Text = project.TaskText;
+            alphabet = project.Alphabet;
+            viewMode = project.ViewMode;
 
-            Dictionary<int, TapeSymbol> cells = project.Cells
-                .ToDictionary(cell => cell.Position, cell => cell.Symbol);
+            Dictionary<int, TapeSymbol> cells = projectMapper.CreateTapeCells(project);
 
-            _machine.Tape.LoadCells(cells, project.HeadPosition);
+            machine.Tape.LoadCells(cells, project.HeadPosition);
             CenterTapeOnHead();
 
-            _programGrid.Rows.Clear();
+            programGrid.Rows.Clear();
 
-            foreach (ProgramRowData row in project.ProgramRows)
+            foreach (ProgramRowData row in projectMapper.CreateProgramRows(project))
             {
-                _programGrid.Rows.Add("", row.Command, row.Transition, row.Comment);
+                programGrid.Rows.Add("", row.Command, row.Transition, row.Comment);
             }
 
-            _isLoadingGrid = false;
+            isLoadingGrid = false;
 
-            _machine.Reset();
-            _programLoaded = false;
-            _errorMessageShown = false;
+            machine.Reset();
+            isProgramLoaded = false;
+            isErrorMessageShown = false;
 
             UpdateProgramNumbers();
             UpdateCommandContextMenu();
@@ -1355,55 +1193,29 @@ namespace PostMachineApp
 
         private void UpdateStatus()
         {
-            string alphabetText = _alphabet == MachineAlphabet.Binary ? "двоичный" : "троичный";
+            string alphabetText = alphabet == MachineAlphabet.Binary ? "двоичный" : "троичный";
 
-            _lblStatus.Text =
+            statusLabel.Text =
                 $"Алфавит: {alphabetText} | " +
-                $"Статус: {_machine.Status} | " +
-                $"Текущая строка: {_machine.CurrentLine} | " +
-                $"Шаг: {_machine.StepCount} | " +
-                $"Позиция каретки: {_machine.Tape.HeadPosition} | " +
-                $"{_machine.LastMessage}";
+                $"Статус: {machine.Status} | " +
+                $"Текущая строка: {machine.CurrentLine} | " +
+                $"Шаг: {machine.StepCount} | " +
+                $"Позиция каретки: {machine.Tape.HeadPosition} | " +
+                $"{machine.LastMessage}";
 
             UpdateProgramHighlight();
         }
 
-        private string GetHelpFilePath()
-        {
-            return Path.Combine(
-                AppDomain.CurrentDomain.BaseDirectory,
-                "Help",
-                "PostMachineHelp.chm"
-            );
-        }
-
-        private void OpenHelp(string topic)
-        {
-            string path = GetHelpFilePath();
-
-            if (!File.Exists(path))
-            {
-                MessageBox.Show(
-                    "Файл справки не найден: " + path,
-                    "Ошибка справочной системы"
-                );
-
-                return;
-            }
-
-            Help.ShowHelp(this, path, HelpNavigator.Topic, topic);
-        }
-
         private void BtnHelp_Click(object? sender, EventArgs e)
         {
-            OpenHelp(@"Help\index.html");
+            helpService.OpenHelp(this, @"Help\index.html");
         }
 
         private void Form1_KeyDown(object? sender, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.F1)
             {
-                OpenHelp(@"Help\index.html");
+                helpService.OpenHelp(this, @"Help\index.html");
                 e.Handled = true;
                 return;
             }
@@ -1452,19 +1264,19 @@ namespace PostMachineApp
 
         private void NumHeadPosition_HelpRequested(object? sender, HelpEventArgs hlpevent)
         {
-            OpenHelp(@"Help\tape.html");
+            helpService.OpenHelp(this, @"Help\tape.html");
             hlpevent.Handled = true;
         }
 
         private void TapePanel_HelpRequested(object? sender, HelpEventArgs hlpevent)
         {
-            OpenHelp(@"Help\tape.html");
+            helpService.OpenHelp(this, @"Help\tape.html");
             hlpevent.Handled = true;
         }
 
         private void ProgramGrid_HelpRequested(object? sender, HelpEventArgs hlpevent)
         {
-            OpenHelp(@"Help\program.html");
+            helpService.OpenHelp(this, @"Help\program.html");
             hlpevent.Handled = true;
         }
     }

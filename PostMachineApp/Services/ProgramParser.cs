@@ -1,8 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using System.Text.RegularExpressions;
 using PostMachineApp.Domain;
 
@@ -10,12 +7,13 @@ namespace PostMachineApp.Services
 {
     public class ProgramParser
     {
-        public List<Instruction> Parse(string programText)
+        public List<Instruction> Parse(string programText, MachineAlphabet alphabet = MachineAlphabet.Binary)
         {
-            if (string.IsNullOrWhiteSpace(programText))
-                return new List<Instruction>();
+            List<Instruction> instructions = new List<Instruction>();
 
-            List<Instruction> instructions = new();
+            if (string.IsNullOrWhiteSpace(programText))
+                return instructions;
+
             string[] lines = programText.Split(
                 new[] { "\r\n", "\n" },
                 StringSplitOptions.None
@@ -48,8 +46,40 @@ namespace PostMachineApp.Services
                     autoNumber++;
                 }
 
-                Instruction instruction = ParseInstruction(number, commandPart);
+                Instruction instruction = ParseTextInstruction(number, commandPart, alphabet);
                 instructions.Add(instruction);
+            }
+
+            return instructions;
+        }
+
+        public List<Instruction> ParseRows(IEnumerable<ProgramRowData> rows, MachineAlphabet alphabet)
+        {
+            List<Instruction> instructions = new List<Instruction>();
+
+            int rowNumber = 1;
+
+            foreach (ProgramRowData row in rows)
+            {
+                bool isEmptyRow =
+                    string.IsNullOrWhiteSpace(row.Command) &&
+                    string.IsNullOrWhiteSpace(row.Transition) &&
+                    string.IsNullOrWhiteSpace(row.Comment);
+
+                if (!isEmptyRow)
+                {
+                    Instruction instruction = CreateInstruction(
+                        rowNumber,
+                        row.Command,
+                        row.Transition,
+                        row.Comment,
+                        alphabet
+                    );
+
+                    instructions.Add(instruction);
+                }
+
+                rowNumber++;
             }
 
             return instructions;
@@ -62,7 +92,7 @@ namespace PostMachineApp.Services
 
             string result = line.Trim();
 
-            // Убираем комментарии из текста программы
+            // Убираем комментарии, записанные через //.
             int commentIndex = result.IndexOf("//", StringComparison.Ordinal);
 
             if (commentIndex >= 0)
@@ -71,65 +101,124 @@ namespace PostMachineApp.Services
             return result;
         }
 
-        private Instruction ParseInstruction(int number, string commandPart)
+        private Instruction ParseTextInstruction(int number, string commandPart, MachineAlphabet alphabet)
         {
+            commandPart = RemoveTextComment(commandPart);
+
             if (string.IsNullOrWhiteSpace(commandPart))
                 throw new FormatException($"В строке {number} отсутствует команда.");
 
-            commandPart = RemoveTextComment(commandPart);
-
-            if (commandPart.Equals("Stop", StringComparison.OrdinalIgnoreCase) ||
-                commandPart == ".")
-            {
+            if (IsStopCommand(commandPart))
                 return new Instruction(number, InstructionType.Stop);
-            }
 
             string command = commandPart[0].ToString();
-            string arguments = commandPart.Length > 1
+            string transition = commandPart.Length > 1
                 ? commandPart[1..].Trim()
                 : string.Empty;
 
-            return command switch
-            {
-                ">" => ParseSimpleCommand(number, InstructionType.MoveRight, arguments),
-                "<" => ParseSimpleCommand(number, InstructionType.MoveLeft, arguments),
-                "1" => ParseSimpleCommand(number, InstructionType.WriteMark, arguments),
-                "0" => ParseSimpleCommand(number, InstructionType.EraseMark, arguments),
-                "?" => ParseBranchCommand(number, arguments),
-                _ => throw new FormatException($"В строке {number} указана неизвестная команда: {commandPart}.")
-            };
+            return CreateInstruction(number, command, transition, string.Empty, alphabet);
         }
 
-        private Instruction ParseSimpleCommand(int number, InstructionType type, string arguments)
+        private Instruction CreateInstruction(
+            int number,
+            string command,
+            string transition,
+            string comment,
+            MachineAlphabet alphabet)
         {
-            Instruction instruction = new(number, type);
+            command = command.Trim();
+            transition = transition.Trim();
 
-            if (!string.IsNullOrWhiteSpace(arguments))
+            if (string.IsNullOrWhiteSpace(command))
+                throw new FormatException($"В строке {number} не указана команда.");
+
+            if (IsStopCommand(command))
             {
-                instruction.NextLine = ParseLineNumber(arguments, number);
+                return new Instruction(number, InstructionType.Stop)
+                {
+                    Comment = comment
+                };
             }
 
+            Instruction instruction = command switch
+            {
+                ">" => CreateSimpleInstruction(number, InstructionType.MoveRight, transition),
+                "<" => CreateSimpleInstruction(number, InstructionType.MoveLeft, transition),
+                "1" => CreateSimpleInstruction(number, InstructionType.WriteMark, transition),
+                "0" => CreateZeroInstruction(number, transition, alphabet),
+                "X" => CreateBlankInstruction(number, transition, alphabet),
+                "?" => CreateBranchInstruction(number, transition, alphabet),
+                _ => throw new FormatException($"В строке {number} указана неизвестная команда: {command}.")
+            };
+
+            instruction.Comment = comment;
+
             return instruction;
         }
 
-        private Instruction ParseBranchCommand(int number, string arguments)
+        private bool IsStopCommand(string command)
         {
-            if (string.IsNullOrWhiteSpace(arguments))
-                throw new FormatException($"В строке {number} для команды ? не указаны переходы.");
+            return command.Equals("Stop", StringComparison.OrdinalIgnoreCase) ||
+                   command == ".";
+        }
 
-            string[] parts = arguments
-                .Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        private Instruction CreateZeroInstruction(int number, string transition, MachineAlphabet alphabet)
+        {
+            if (alphabet == MachineAlphabet.Binary)
+                return CreateSimpleInstruction(number, InstructionType.EraseMark, transition);
 
-            if (parts.Length != 2)
-                throw new FormatException($"В строке {number} команда ? должна иметь два перехода: ? J1, J0.");
+            return CreateSimpleInstruction(number, InstructionType.WriteZero, transition);
+        }
 
-            Instruction instruction = new(number, InstructionType.Branch)
-            {
-                NextLineIfMarked = ParseLineNumber(parts[0], number),
-                NextLineIfEmpty = ParseLineNumber(parts[1], number)
-            };
+        private Instruction CreateBlankInstruction(int number, string transition, MachineAlphabet alphabet)
+        {
+            if (alphabet == MachineAlphabet.Binary)
+                throw new FormatException($"В строке {number} команда X используется только в троичном алфавите.");
+
+            return CreateSimpleInstruction(number, InstructionType.EraseToBlank, transition);
+        }
+
+        private Instruction CreateSimpleInstruction(int number, InstructionType type, string transition)
+        {
+            Instruction instruction = new Instruction(number, type);
+
+            if (!string.IsNullOrWhiteSpace(transition))
+                instruction.NextLine = ParseLineNumber(transition, number);
 
             return instruction;
+        }
+
+        private Instruction CreateBranchInstruction(int number, string transition, MachineAlphabet alphabet)
+        {
+            if (string.IsNullOrWhiteSpace(transition))
+                throw new FormatException($"В строке {number} для команды ? нужно указать переходы.");
+
+            string[] parts = transition.Split(
+                new[] { ',', ' ' },
+                StringSplitOptions.RemoveEmptyEntries
+            );
+
+            if (alphabet == MachineAlphabet.Binary)
+            {
+                if (parts.Length != 2)
+                    throw new FormatException($"В строке {number} команда ? должна иметь переходы вида: 5, 4.");
+
+                return new Instruction(number, InstructionType.Branch)
+                {
+                    NextLineIfMarked = ParseLineNumber(parts[0], number),
+                    NextLineIfEmpty = ParseLineNumber(parts[1], number)
+                };
+            }
+
+            if (parts.Length != 3)
+                throw new FormatException($"В строке {number} троичная команда ? должна иметь переходы вида: 3, 4, 5.");
+
+            return new Instruction(number, InstructionType.Branch)
+            {
+                NextLineIfBlank = ParseLineNumber(parts[0], number),
+                NextLineIfZero = ParseLineNumber(parts[1], number),
+                NextLineIfOne = ParseLineNumber(parts[2], number)
+            };
         }
 
         private int ParseLineNumber(string value, int currentLine)
@@ -137,7 +226,7 @@ namespace PostMachineApp.Services
             value = value.Trim();
 
             if (!int.TryParse(value, out int lineNumber))
-                throw new FormatException($"В строке {currentLine} неверно указан номер перехода: {value}.");
+                throw new FormatException($"В строке {currentLine} неверно указан переход: {value}.");
 
             if (lineNumber < 0)
                 throw new FormatException($"В строке {currentLine} номер перехода не может быть отрицательным.");
@@ -147,7 +236,6 @@ namespace PostMachineApp.Services
 
         private string RemoveTextComment(string commandPart)
         {
-            // Позволяет писать строки вида: 1. 0 - стереть метку
             int dashIndex = commandPart.IndexOf(" - ", StringComparison.Ordinal);
 
             if (dashIndex >= 0)
